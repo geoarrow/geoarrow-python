@@ -161,8 +161,8 @@ def test_array_basic_methods_chunked_data():
 
 
 @pytest.mark.skipif(
-    not hasattr(pd.api.extensions.ExtensionArray, "_values_for_json"),
-    reason="pandas does not support extension array JSON serialization",
+    tuple(map(int, pd.__version__.split(".")[:2])) < (3, 1),
+    reason="Series.to_json uses ExtensionArray._values_for_json starting in pandas 3.1",
 )
 @pytest.mark.parametrize("target", [ga.wkt(), ga.wkb(), ga.point()])
 def test_array_json_roundtrip(target):
