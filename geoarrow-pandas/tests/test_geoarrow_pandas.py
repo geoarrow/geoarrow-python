@@ -1,4 +1,5 @@
 import re
+from io import StringIO
 
 import pytest
 
@@ -157,6 +158,24 @@ def test_array_basic_methods_chunked_data():
             ]
         ),
     )
+
+
+@pytest.mark.skipif(
+    tuple(map(int, pd.__version__.split(".")[:2])) < (3, 1),
+    reason="Series.to_json uses ExtensionArray._values_for_json starting in pandas 3.1",
+)
+@pytest.mark.parametrize("target", [ga.wkt(), ga.wkb(), ga.point()])
+def test_array_json_roundtrip(target):
+    source = ga.as_geoarrow(["POINT (1.1234567890123457 1e-18)", None], target)
+    source = ga.with_crs(source, ga.OGC_CRS84)
+    series = pd.Series(
+        gapd.GeoArrowExtensionArray(pa.chunked_array([source[:1], source[1:]]))
+    )
+
+    result = pd.read_json(StringIO(series.to_json()), typ="series", dtype=series.dtype)
+    restored = pa.array(result.array)
+    assert restored.type.spec == source.type.spec
+    assert restored.storage.equals(source.storage)
 
 
 def test_array_concat():
