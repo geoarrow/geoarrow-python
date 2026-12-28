@@ -95,10 +95,37 @@ class GeoArrowExtensionArray(_pd.api.extensions.ExtensionArray):
 
     @classmethod
     def _from_sequence(cls, scalars, *, dtype=None, copy=False):
-        wkb_array = _pa.array(iter(scalars), type=_pa.binary())
         arrow_type = dtype.pyarrow_dtype if dtype is not None else None
-        pa_array = _ga.as_geoarrow(wkb_array, arrow_type)
-        return GeoArrowExtensionArray(pa_array, type=dtype)
+        if arrow_type is not None and arrow_type.extension_name != "geoarrow.wkt":
+            values = (bytes.fromhex(s) if isinstance(s, str) else s for s in scalars)
+            storage = _pa.array(values, type=_pa.binary(), from_pandas=True)
+        else:
+            storage = _pa.array(iter(scalars), from_pandas=True)
+            if _pa.types.is_null(storage.type):
+                storage = storage.cast(_pa.binary())
+        source = _ga.array(storage)
+        if arrow_type is not None:
+            if source.type.extension_name == arrow_type.extension_name:
+                return cls(storage, type=dtype)
+            source_type = source.type.with_metadata(
+                arrow_type.__arrow_ext_serialize__()
+            )
+            source = source_type.wrap_array(storage)
+        return cls(_ga.as_geoarrow(source, arrow_type))
+
+    @classmethod
+    def _from_scalars(cls, scalars, *, dtype):
+        from geoarrow.c.lib import GeoArrowCException
+
+        # Only infer geometry for binary results of pandas pointwise operations.
+        if any(value is not None and not isinstance(value, bytes) for value in scalars):
+            raise TypeError("Expected WKB geometry scalars")
+        try:
+            return cls._from_sequence(scalars, dtype=dtype)
+        except GeoArrowCException as exc:
+            raise ValueError(
+                "Cannot convert WKB to the requested geometry type"
+            ) from exc
 
     @classmethod
     def _from_sequence_of_strings(cls, strings, *, dtype=None, copy=False):
@@ -269,6 +296,16 @@ class GeoArrowExtensionArray(_pd.api.extensions.ExtensionArray):
 
         raise ValueError(
             f"Can't export GeoArrowExtensionArray with type {str(self.dtype)} as {str(type)}"
+        )
+
+    def _values_for_json(self):
+        if self._data.type.extension_name == "geoarrow.wkt":
+            return self._data.to_numpy(zero_copy_only=False)
+
+        # Hex WKB preserves binary coordinates exactly through a JSON round trip.
+        values = _ga.as_wkb(self._data).to_pylist()
+        return _np.array(
+            [v.hex() if v is not None else None for v in values], dtype=object
         )
 
     def to_numpy(self, dtype=None, copy=False, na_value=None):

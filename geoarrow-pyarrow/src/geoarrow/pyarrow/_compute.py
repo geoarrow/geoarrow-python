@@ -578,10 +578,9 @@ def with_geometry_type(obj, geometry_type):
     >>> ga.with_geometry_type(["MULTIPOINT (0 1)"], ga.GeometryType.POINT)
     GeometryExtensionArray:PointType(geoarrow.point)[1]
     <POINT (0 1)>
-    >>> ga.with_geometry_type(["LINESTRING EMPTY", "POINT (0 1)"], ga.GeometryType.POINT)
-    GeometryExtensionArray:PointType(geoarrow.point)[2]
-    <POINT (nan nan)>
-    <POINT (0 1)>
+    >>> points = ga.with_geometry_type(["LINESTRING EMPTY", "POINT (0 1)"], ga.GeometryType.POINT)
+    >>> points.storage.to_pylist()
+    [{'x': nan, 'y': nan}, {'x': 0.0, 'y': 1.0}]
     >>> ga.with_geometry_type(["MULTIPOINT (0 1, 2 3)"], ga.GeometryType.POINT)
     Traceback (most recent call last):
       ...
